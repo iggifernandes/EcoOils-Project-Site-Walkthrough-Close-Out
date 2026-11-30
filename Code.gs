@@ -1,4 +1,4 @@
-const VERSION = '1.23.0'; // LINE 1 = the only version line in this file. Bump on every change.
+const VERSION = '1.24.0'; // LINE 1 = the only version line in this file. Bump on every change.
 
 // EcoOils Project - Site Walkthrough Close-Out backend (Google Apps Script web app).
 // Setup (once, on iggifernandes@gmail.com): Extensions > Apps Script > paste this file > run setup() >
@@ -972,10 +972,21 @@ const UAUC_RISK = { 'Housekeeping': 'Housekeeping & Site Order [Kebersihan & Ker
   'Access and egress': 'Access & Egress [Akses & Jalan Keluar]', 'Signage and barricades': 'Barrier & Edge Protection [Pelindung Penghalang & Tepi]', 'Permit to work': 'Permit to Work (PTW) [Izin Kerja]',
   'Welfare and facilities': 'Health & Welfare [Kesehatan & Kesejahteraan]', 'Other': 'Other [Lainnya]' };
 
+/* Findings logged by these people count as EcoOils' own contribution in UA/UC, whichever contractor they were issued to.
+   Default names: ignatius, ron. Change: script property UAUC_ECOOILS_NAMES (comma list, whole first or last names, any case). */
+function uaucEcoLogger_(o) {
+  const list = String(PropertiesService.getScriptProperties().getProperty('UAUC_ECOOILS_NAMES') || 'ignatius,ron').toLowerCase().split(/[\s,;]+/).filter(String);
+  const toks = (String(o.loggedBy || '') + ' ' + (o.loggedBy ? dispName_(o.loggedBy) : '')).toLowerCase().split(/[^a-z]+/).filter(String);
+  return toks.some(function (t) { return list.indexOf(t) >= 0; });
+}
+function uaucCompany_(ic) {
+  const u = String(ic || '').toUpperCase();
+  return ['PBS', 'KKS', 'GSB', 'WEN'].filter(function (c) { return u.indexOf(c) >= 0; })[0] || 'Other';
+}
 function uaucOn_() { return !PropertiesService.getScriptProperties().getProperty('UAUC_OFF'); }
 function uaucRow_(o) {
-  const ic = String(o.ic || '').toUpperCase(), co = ['PBS', 'KKS', 'GSB', 'WEN'].filter(function (c) { return ic.indexOf(c) >= 0; })[0] || 'Other';
   const who = o.loggedBy ? dispName_(o.loggedBy) : 'HSSE';
+  const co = uaucEcoLogger_(o) ? 'EcoOils' : uaucCompany_(o.ic);
   const imm = o.immediateAction ? ' Immediate action: ' + o.immediateAction + '.' : '';
   return { action: 'submit', id: 'WT-' + o.id, date: Utilities.formatDate(new Date(String(o.createdAt)), 'Asia/Jakarta', 'yyyy-MM-dd'), contractor: co,
     name: 'Walkthrough: ' + who, location: String(o.location || 'Other'),
@@ -1012,4 +1023,21 @@ function uaucSync() {
   });
   console.log('UAUC sync: sent ' + sent + ', failed ' + failed + (last ? ' (' + last + ')' : ''));
   return { sent: sent, failed: failed, last: last };
+}
+
+/* ONE-OFF fix for rows already sent with the contractor they were issued to. UA/UC skips ids it already has, so:
+   1) in the UA/UC Google Sheet delete the rows whose ID starts with WT-,  2) run uaucResetFlags,  3) run uaucSync until it says sent 0. */
+function uaucResetFlags() {
+  let n = 0;
+  withLock_(function () {
+    const sh = tab_(F_NAME, F_COLS);
+    readTab_(F_NAME, F_COLS).forEach(function (f) {
+      if (!f.uaucSent) return;
+      const row = findRow_(sh, f.id); if (row < 0) return;
+      const o = readRow_(sh, row); o.uaucSent = ''; writeRow_(sh, row, o, F_COLS); n++;
+    });
+    clearCache_();
+  });
+  console.log('uaucResetFlags: cleared ' + n);
+  return { cleared: n };
 }
