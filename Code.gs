@@ -1,4 +1,4 @@
-const VERSION = '1.24.0'; // LINE 1 = the only version line in this file. Bump on every change.
+const VERSION = '1.24.1'; // LINE 1 = the only version line in this file. Bump on every change.
 
 // EcoOils Project - Site Walkthrough Close-Out backend (Google Apps Script web app).
 // Setup (once, on iggifernandes@gmail.com): Extensions > Apps Script > paste this file > run setup() >
@@ -973,9 +973,9 @@ const UAUC_RISK = { 'Housekeeping': 'Housekeeping & Site Order [Kebersihan & Ker
   'Welfare and facilities': 'Health & Welfare [Kesehatan & Kesejahteraan]', 'Other': 'Other [Lainnya]' };
 
 /* Findings logged by these people count as EcoOils' own contribution in UA/UC, whichever contractor they were issued to.
-   Default names: ignatius, ron. Change: script property UAUC_ECOOILS_NAMES (comma list, whole first or last names, any case). */
+   Default names: ignatius, ron, agung, hocine. Change: script property UAUC_ECOOILS_NAMES (comma list, whole first or last names, any case). */
 function uaucEcoLogger_(o) {
-  const list = String(PropertiesService.getScriptProperties().getProperty('UAUC_ECOOILS_NAMES') || 'ignatius,ron').toLowerCase().split(/[\s,;]+/).filter(String);
+  const list = String(PropertiesService.getScriptProperties().getProperty('UAUC_ECOOILS_NAMES') || 'ignatius,ron,agung,hocine').toLowerCase().split(/[\s,;]+/).filter(String);
   const toks = (String(o.loggedBy || '') + ' ' + (o.loggedBy ? dispName_(o.loggedBy) : '')).toLowerCase().split(/[^a-z]+/).filter(String);
   return toks.some(function (t) { return list.indexOf(t) >= 0; });
 }
