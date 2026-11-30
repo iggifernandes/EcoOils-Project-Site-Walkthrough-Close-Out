@@ -1,4 +1,4 @@
-const VERSION = '1.22.0'; // LINE 1 = the only version line in this file. Bump on every change.
+const VERSION = '1.23.0'; // LINE 1 = the only version line in this file. Bump on every change.
 
 // EcoOils Project - Site Walkthrough Close-Out backend (Google Apps Script web app).
 // Setup (once, on iggifernandes@gmail.com): Extensions > Apps Script > paste this file > run setup() >
@@ -9,7 +9,7 @@ const APP_URL = 'https://iggifernandes.github.io/EcoOils-Project-Site-Walkthroug
 const F_NAME = 'Findings';
 const F_COLS = ['id', 'createdAt', 'ic', 'location', 'category', 'risk', 'description', 'dueDate', 'status',
   'beforePhotos', 'afterPhotos', 'closeNote', 'closedBy', 'closedAt', 'verifiedBy', 'verifiedAt', 'hseNote',
-  'reopenCount', 'loggedBy', 'updatedAt', 'prevIc', 'reassignedBy', 'reassignedAt', 'reassignCount', 'reassignLog', 'immediateAction'];
+  'reopenCount', 'loggedBy', 'updatedAt', 'prevIc', 'reassignedBy', 'reassignedAt', 'reassignCount', 'reassignLog', 'immediateAction', 'uaucSent'];
 const C_NAME = 'Contacts'; // OLD tab: only read once, to move its people into the Users tab (migrateContacts_). Not used any more.
 const C_COLS = ['id', 'ic', 'name', 'email', 'role', 'updatedAt'];
 const U_NAME = 'Users';
@@ -520,6 +520,7 @@ function setStatus_(r, email) {
     clearCache_();
   });
   if (reopened) notifyReopen_(reopened);
+  else uaucTry_(r.id);
   return { ok: true };
 }
 
@@ -546,7 +547,7 @@ function markPhoto_(r, email) {
 function adminClose_(r, email) {
   const typed = s_(r.closedBy, 120), note = s_(r.note, 1000);
   if (!r.after || !r.after.length) throw new Error('An after photo is required');
-  return withLock_(function () {
+  const res = withLock_(function () {
     const sh = tab_(F_NAME, F_COLS), row = findRow_(sh, r.id);
     if (row < 0) throw new Error('Finding not found');
     const o = readRow_(sh, row), now = new Date().toISOString();
@@ -563,6 +564,8 @@ function adminClose_(r, email) {
     if (!ver) { try { notifyClosed_(o); } catch (e) { console.error('notifyClosed ' + e); } }
     return { ok: true, verified: ver };
   });
+  if (res.verified) uaucTry_(r.id);
+  return res;
 }
 
 function delete_(r) {
@@ -834,6 +837,7 @@ function autoVerify_() {
     });
     if (n) clearCache_();
   });
+  if (n) { try { uaucSync(); } catch (e) { console.error('uaucSync ' + e); } }
   return { verified: n };
 }
 
@@ -923,6 +927,7 @@ function weekly_(opt) {
 function autoDigest() {
   try { if (Utilities.formatDate(new Date(), 'Asia/Jakarta', 'EEE') === (prop_('WEEKLY_DAY') || 'Mon')) Logger.log('weekly ' + JSON.stringify(weekly_({}))); } catch (e) { console.error('weekly: ' + e); }
   try { Logger.log('autoVerify ' + JSON.stringify(autoVerify_()) + ' pendingHigh ' + pendingHighReminder_()); } catch (e) { console.error('autoVerify: ' + e); }
+  try { Logger.log('uaucSync ' + JSON.stringify(uaucSync())); } catch (e) { console.error('uaucSync: ' + e); }
   const days = (prop_('DIGEST_DAYS') || 'Mon,Tue,Wed,Thu,Fri,Sat').split(',').map(function (x) { return x.trim(); });
   if (days.indexOf(Utilities.formatDate(new Date(), 'Asia/Jakarta', 'EEE')) < 0) return;
   Logger.log(JSON.stringify(digest_({})));
@@ -949,4 +954,62 @@ function setup() {
   if (!p.getProperty('PIN_SALT')) p.setProperty('PIN_SALT', Utilities.getUuid());
   Logger.log('Sheet: ' + ss.getUrl());
   Logger.log('Next: run installDigestTrigger, then Deploy > New deployment > Web app (Execute as: Me, Access: Anyone).');
+}
+
+
+/* ---------- UA/UC hand-off ----------
+   When a finding is VERIFIED (closed and checked by HSSE) it is also sent to the UA/UC report as a Closed observation.
+   - Sent once only: the UAUC id is 'WT-<finding id>', and the sent time is kept in the uaucSent column.
+   - Switch off: Project settings > Script properties > UAUC_OFF = 1. Change the target: UAUC_URL.
+   - If UA/UC does not answer or refuses a row, the column shows 'ERR ...' and the next uaucSync (daily, or run by hand) tries again.
+   - No photos are sent: the UA/UC row carries the text, the Walkthrough ref and the HSSE officer. */
+const UAUC_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbxvDBfsqNuBZJ87qTcfGazhT4j8JTwiDF-Lomy0rbE1MKImhivdCVXiZZweC09WYpUuDA/exec';
+const UAUC_RISK = { 'Housekeeping': 'Housekeeping & Site Order [Kebersihan & Kerapihan Area]', 'Working at height': 'Working at Heights [Bekerja di Ketinggian]',
+  'Scaffolding': 'Scaffolding [Perancah]', 'Electrical': 'Electrical Safety [Keselamatan Listrik]', 'Lifting and rigging': 'Lifting Operations [Operasi Pengangkatan]',
+  'Excavation': 'Trenches & Excavation [Parit & Penggalian]', 'Hot work and fire': 'Hot Work & Welding [Pekerjaan Panas & Pengelasan]', 'Confined space': 'Confined Space [Ruang Terbatas]',
+  'PPE': 'PPE [Alat Pelindung Diri / APD]', 'Vehicles and traffic': 'Driving Safety [Keamanan Mengemudi]', 'Tools and equipment': 'Equipment Inspection [Inspeksi Peralatan]',
+  'Chemicals and hazardous materials': 'Chemical & HAZMAT [Bahan Kimia & Bahan Berbahaya]', 'Waste and environment': 'Environmental & Waste Management [Manajemen Lingkungan & Limbah]',
+  'Access and egress': 'Access & Egress [Akses & Jalan Keluar]', 'Signage and barricades': 'Barrier & Edge Protection [Pelindung Penghalang & Tepi]', 'Permit to work': 'Permit to Work (PTW) [Izin Kerja]',
+  'Welfare and facilities': 'Health & Welfare [Kesehatan & Kesejahteraan]', 'Other': 'Other [Lainnya]' };
+
+function uaucOn_() { return !PropertiesService.getScriptProperties().getProperty('UAUC_OFF'); }
+function uaucRow_(o) {
+  const ic = String(o.ic || '').toUpperCase(), co = ['PBS', 'KKS', 'GSB', 'WEN'].filter(function (c) { return ic.indexOf(c) >= 0; })[0] || 'Other';
+  const who = o.loggedBy ? dispName_(o.loggedBy) : 'HSSE';
+  const imm = o.immediateAction ? ' Immediate action: ' + o.immediateAction + '.' : '';
+  return { action: 'submit', id: 'WT-' + o.id, date: Utilities.formatDate(new Date(String(o.createdAt)), 'Asia/Jakarta', 'yyyy-MM-dd'), contractor: co,
+    name: 'Walkthrough: ' + who, location: String(o.location || 'Other'),
+    type: o.category === 'PPE' ? 'Unsafe Act (Tindakan Tidak Aman)' : 'Unsafe Condition (Kondisi Tidak Aman)',
+    description: '[Site Walkthrough ' + o.id + ' · ' + o.ic + '] ' + s_(o.description, 1500) + imm,
+    recommendation: s_(o.closeNote, 800) || 'Closed by ' + o.ic + ', verified by HSSE.',
+    risk: UAUC_RISK[o.category] || UAUC_RISK.Other, status: 'Closed (Tutup)', lsr: 'None', nearMissKind: '' };
+}
+function uaucPush_(o) {
+  const url = PropertiesService.getScriptProperties().getProperty('UAUC_URL') || UAUC_URL_DEFAULT;
+  const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(uaucRow_(o)), followRedirects: true, muteHttpExceptions: true });
+  let j = null; try { j = JSON.parse(res.getContentText()); } catch (e) {}
+  return j && j.ok ? '' : String((j && (j.detail || j.error)) || ('HTTP ' + res.getResponseCode())).slice(0, 120);
+}
+function uaucMark_(id, val) {
+  withLock_(function () { const sh = tab_(F_NAME, F_COLS), row = findRow_(sh, id); if (row < 0) return; const o = readRow_(sh, row); o.uaucSent = val; writeRow_(sh, row, o, F_COLS); clearCache_(); });
+}
+// Sends one finding now (called right after it becomes Verified). Never blocks or breaks the verify.
+function uaucTry_(id) {
+  try {
+    if (!uaucOn_()) return;
+    const f = readTab_(F_NAME, F_COLS).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!f || f.status !== 'Verified' || (f.uaucSent && String(f.uaucSent).indexOf('ERR') !== 0)) return;
+    const err = uaucPush_(f); uaucMark_(f.id, err ? 'ERR ' + err : new Date().toISOString());
+  } catch (e) { console.error('uaucTry ' + e); }
+}
+// Run by hand once to send every Verified finding that is not in UA/UC yet. Safe to repeat (UA/UC skips ids it already has).
+function uaucSync() {
+  if (!uaucOn_()) return { off: true };
+  let sent = 0, failed = 0, last = '';
+  readTab_(F_NAME, F_COLS).filter(function (f) { return f.status === 'Verified' && (!f.uaucSent || String(f.uaucSent).indexOf('ERR') === 0); }).slice(0, 40).forEach(function (f) {
+    try { const err = uaucPush_(f); uaucMark_(f.id, err ? 'ERR ' + err : new Date().toISOString()); if (err) { failed++; last = err; } else sent++; }
+    catch (e) { failed++; last = String(e).slice(0, 100); }
+  });
+  console.log('UAUC sync: sent ' + sent + ', failed ' + failed + (last ? ' (' + last + ')' : ''));
+  return { sent: sent, failed: failed, last: last };
 }
