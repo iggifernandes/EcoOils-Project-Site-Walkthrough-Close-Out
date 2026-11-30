@@ -1,4 +1,4 @@
-const VERSION = '1.24.1'; // LINE 1 = the only version line in this file. Bump on every change.
+const VERSION = '1.24.2'; // LINE 1 = the only version line in this file. Bump on every change.
 
 // EcoOils Project - Site Walkthrough Close-Out backend (Google Apps Script web app).
 // Setup (once, on iggifernandes@gmail.com): Extensions > Apps Script > paste this file > run setup() >
@@ -975,6 +975,7 @@ const UAUC_RISK = { 'Housekeeping': 'Housekeeping & Site Order [Kebersihan & Ker
 /* Findings logged by these people count as EcoOils' own contribution in UA/UC, whichever contractor they were issued to.
    Default names: ignatius, ron, agung, hocine. Change: script property UAUC_ECOOILS_NAMES (comma list, whole first or last names, any case). */
 function uaucEcoLogger_(o) {
+  if (!String(o.loggedBy || '').trim()) return true; // older findings have no logger saved: only HSSE logs findings, so they are EcoOils'
   const list = String(PropertiesService.getScriptProperties().getProperty('UAUC_ECOOILS_NAMES') || 'ignatius,ron,agung,hocine').toLowerCase().split(/[\s,;]+/).filter(String);
   const toks = (String(o.loggedBy || '') + ' ' + (o.loggedBy ? dispName_(o.loggedBy) : '')).toLowerCase().split(/[^a-z]+/).filter(String);
   return toks.some(function (t) { return list.indexOf(t) >= 0; });
@@ -1040,4 +1041,17 @@ function uaucResetFlags() {
   });
   console.log('uaucResetFlags: cleared ' + n);
   return { cleared: n };
+}
+
+/* Run by hand: counts the Verified findings by what UA/UC will get (look in View > Logs). Sends nothing. */
+function uaucReport() {
+  const c = { verified: 0, sent: 0, err: 0, notSent: 0, asEcoOils: 0, asContractor: 0, noLogger: 0 }, who = {};
+  readTab_(F_NAME, F_COLS).filter(function (f) { return f.status === 'Verified'; }).forEach(function (f) {
+    c.verified++;
+    if (!f.uaucSent) c.notSent++; else if (String(f.uaucSent).indexOf('ERR') === 0) c.err++; else c.sent++;
+    if (!String(f.loggedBy || '').trim()) c.noLogger++;
+    if (uaucEcoLogger_(f)) c.asEcoOils++; else { c.asContractor++; const k = dispName_(f.loggedBy); who[k] = (who[k] || 0) + 1; }
+  });
+  console.log('UAUC report ' + JSON.stringify(c) + ' | logged by (sent as contractor): ' + JSON.stringify(who));
+  return { counts: c, contractorLoggers: who };
 }
