@@ -1,4 +1,4 @@
-const VERSION = '1.24.3'; // LINE 1 = the only version line in this file. Bump on every change.
+const VERSION = '1.24.4'; // LINE 1 = the only version line in this file. Bump on every change.
 
 // EcoOils Project - Site Walkthrough Close-Out backend (Google Apps Script web app).
 // Setup (once, on iggifernandes@gmail.com): Extensions > Apps Script > paste this file > run setup() >
@@ -732,6 +732,7 @@ function sendOne_(opt) {
 /* Daily mail budget: ordinary notifications stop at MAIL_CAP (Script Property, default 60 a day, Jakarta date) so the rest of the
    free quota is always kept for PIN-reset codes (priority:true), which are never counted against the cap. */
 function mail_(m) {
+  if (!m.priority && emailsOff_()) { console.log('Notice email suppressed (EMAILS_OFF): ' + m.subject); return false; }
   const day = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMdd'), key = 'MAILN_' + day, P = PropertiesService.getScriptProperties();
   if (!m.priority && Number(P.getProperty(key) || 0) >= Number(prop_('MAIL_CAP') || 60)) { console.error('Mail cap reached, kept for PIN resets'); return false; }
   const ok = mailRaw_(m);
@@ -1055,3 +1056,8 @@ function uaucReport() {
   console.log('UAUC report ' + JSON.stringify(c) + ' | logged by (sent as contractor): ' + JSON.stringify(who));
   return { counts: c, contractorLoggers: who };
 }
+
+/* ===== EMAILS SWITCH =====
+   Notices, digests and reminders are OFF unless Script Property EMAILS_OFF = no (Project Settings > Script properties).
+   PIN / OTP / login codes are never switched off, so "Forgot PIN" keeps working. */
+function emailsOff_() { try { return String(PropertiesService.getScriptProperties().getProperty('EMAILS_OFF') || 'yes').toLowerCase() !== 'no'; } catch (e) { return true; } }
